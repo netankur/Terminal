@@ -5,6 +5,7 @@ import '../models/terminal_settings.dart';
 import '../models/terminal_theme_preset.dart';
 import '../services/storage_service.dart';
 import '../widgets/app_toast.dart';
+import 'about_screen.dart';
 import 'key_manager_screen.dart';
 import 'snippets_screen.dart';
 
@@ -396,14 +397,16 @@ class SettingsScreen extends StatelessWidget {
               onChanged: (v) => update(s.copyWith(landscapeMode: v)),
             ),
           ]),
-          _card('About', const [
+          _card('About', [
             ListTile(
-              leading: Icon(Icons.terminal, color: Color(0xFF58A6FF)),
-              title: Text('Terminal'),
-              subtitle: Text(
-                'Developer: NetAnkur • Package: com.ad.terminal\nVersion 1.2.0 • ARM64-v8a',
+              leading: const Icon(Icons.terminal, color: Color(0xFF58A6FF)),
+              title: const Text('Terminal'),
+              subtitle: const Text('Built by NetAnkur'),
+              trailing: const Icon(Icons.chevron_right, size: 18),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => const AboutScreen()),
               ),
-              isThreeLine: true,
             ),
           ]),
         ],

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../models/sftp_models.dart';
 import '../services/sftp_service.dart';
 import '../services/ssh_session_manager.dart';
+import '../widgets/app_toast.dart';
 
 class SftpScreen extends StatefulWidget {
   final VoidCallback onOpenHosts;
@@ -18,10 +19,13 @@ class SftpScreen extends StatefulWidget {
 
 class _SftpScreenState extends State<SftpScreen> {
   final SftpService _sftp = SftpService();
+  final TextEditingController _filterCtrl = TextEditingController();
   String? _attachedSessionId;
+  String _filter = '';
 
   @override
   void dispose() {
+    _filterCtrl.dispose();
     _sftp.detach();
     _sftp.dispose();
     super.dispose();
@@ -34,25 +38,108 @@ class _SftpScreenState extends State<SftpScreen> {
     await _sftp.attachClient(client);
   }
 
+  Future<Directory> _resolveDownloadDirectory() async {
+    try {
+      final publicDownloads = Directory('/storage/emulated/0/Download/Terminal');
+      if (!await publicDownloads.exists()) {
+        await publicDownloads.create(recursive: true);
+      }
+      final probe = File('${publicDownloads.path}/.probe');
+      await probe.writeAsString('ok');
+      await probe.delete();
+      return publicDownloads;
+    } catch (_) {
+      return await getExternalStorageDirectory() ??
+          await getApplicationDocumentsDirectory();
+    }
+  }
+
   Future<void> _uploadFile() async {
-    final files = await FilePicker.pickFiles();
-    if (files.isEmpty) return;
-    final path = files.single.path;
-    if (path == null) return;
-    await _sftp.uploadFile(File(path));
+    try {
+      final files = await FilePicker.pickFiles();
+      if (files.isEmpty) return;
+      final picked = files.single;
+      File localFile;
+      if (picked.path != null && picked.path!.isNotEmpty) {
+        localFile = File(picked.path!);
+      } else {
+        final bytes = await picked.readAsBytes();
+        final tmp = await getTemporaryDirectory();
+        localFile = File('${tmp.path}/${picked.name}');
+        await localFile.writeAsBytes(bytes);
+      }
+
+      if (mounted) AppToast.info(context, 'Uploading ${picked.name}...');
+      final task = await _sftp.uploadFile(localFile);
+      if (!mounted) return;
+      if (task.status == TransferStatus.completed) {
+        AppToast.success(context, 'Uploaded ${picked.name}');
+      } else if (task.status == TransferStatus.cancelled) {
+        AppToast.info(context, 'Upload cancelled');
+      } else {
+        AppToast.error(context, 'Upload failed: ${task.errorMessage}');
+      }
+    } catch (e) {
+      if (mounted) AppToast.error(context, 'Upload error: $e');
+    }
   }
 
   Future<void> _downloadFile(SftpEntry entry) async {
-    final dir = await getExternalStorageDirectory() ??
-        await getApplicationDocumentsDirectory();
-    final task = await _sftp.downloadFile(entry, dir.path);
-    if (!mounted) return;
-    final msg = task.status == TransferStatus.completed
-        ? 'Downloaded to ${task.localPath}'
-        : task.status == TransferStatus.cancelled
-            ? 'Download cancelled'
-            : 'Download failed: ${task.errorMessage}';
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    try {
+      final dir = await _resolveDownloadDirectory();
+      if (mounted) AppToast.info(context, 'Downloading ${entry.name}...');
+      final task = await _sftp.downloadFile(entry, dir.path);
+      if (!mounted) return;
+      if (task.status == TransferStatus.completed) {
+        AppToast.success(context, 'Saved to ${task.localPath}');
+      } else if (task.status == TransferStatus.cancelled) {
+        AppToast.info(context, 'Download cancelled');
+      } else {
+        AppToast.error(context, 'Download failed: ${task.errorMessage}');
+      }
+    } catch (e) {
+      if (mounted) AppToast.error(context, 'Download error: $e');
+    }
+  }
+
+  Future<void> _editRemoteFile(SftpEntry entry) async {
+    if (entry.size > 512 * 1024) {
+      AppToast.error(context, 'File too large for quick editor (> 512 KB).');
+      return;
+    }
+    try {
+      final content = await _sftp.readTextFile(entry.fullPath);
+      if (!mounted) return;
+      final ctrl = TextEditingController(text: content);
+      final saved = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(entry.name, style: const TextStyle(fontSize: 15)),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: TextField(
+              controller: ctrl,
+              maxLines: 14,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              decoration: const InputDecoration(isDense: true),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      );
+      if (saved != null && mounted) {
+        await _sftp.writeTextFile(entry.fullPath, saved);
+        if (mounted) AppToast.success(context, 'Saved ${entry.name}');
+      }
+    } catch (e) {
+      if (mounted) AppToast.error(context, 'Edit failed: $e');
+    }
   }
 
   Future<void> _createFolder() async {
@@ -76,7 +163,12 @@ class _SftpScreenState extends State<SftpScreen> {
       ),
     );
     if (name != null && name.isNotEmpty) {
-      await _sftp.createDirectory(name);
+      try {
+        await _sftp.createDirectory(name);
+        if (mounted) AppToast.success(context, 'Created "$name"');
+      } catch (e) {
+        if (mounted) AppToast.error(context, 'Create failed: $e');
+      }
     }
   }
 
@@ -101,7 +193,12 @@ class _SftpScreenState extends State<SftpScreen> {
       ),
     );
     if (newName != null && newName.isNotEmpty && newName != entry.name) {
-      await _sftp.renameEntry(entry.fullPath, newName);
+      try {
+        await _sftp.renameEntry(entry.fullPath, newName);
+        if (mounted) AppToast.success(context, 'Renamed to "$newName"');
+      } catch (e) {
+        if (mounted) AppToast.error(context, 'Rename failed: $e');
+      }
     }
   }
 
@@ -126,7 +223,12 @@ class _SftpScreenState extends State<SftpScreen> {
       ),
     );
     if (target != null && target.isNotEmpty && target != entry.fullPath) {
-      await _sftp.moveEntry(entry.fullPath, target);
+      try {
+        await _sftp.moveEntry(entry.fullPath, target);
+        if (mounted) AppToast.success(context, 'Moved to $target');
+      } catch (e) {
+        if (mounted) AppToast.error(context, 'Move failed: $e');
+      }
     }
   }
 
@@ -147,7 +249,12 @@ class _SftpScreenState extends State<SftpScreen> {
       ),
     );
     if (ok == true) {
-      await _sftp.deleteEntry(entry);
+      try {
+        await _sftp.deleteEntry(entry);
+        if (mounted) AppToast.success(context, 'Deleted "${entry.name}"');
+      } catch (e) {
+        if (mounted) AppToast.error(context, 'Delete failed: $e');
+      }
     }
   }
 
@@ -155,9 +262,12 @@ class _SftpScreenState extends State<SftpScreen> {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF161B22),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
       builder: (ctx) => ListenableBuilder(
         listenable: _sftp,
-        builder: (_, __) {
+        builder: (_, _) {
           final transfers = _sftp.transfers;
           return SafeArea(
             child: Padding(
@@ -295,6 +405,12 @@ class _SftpScreenState extends State<SftpScreen> {
         final activeCount = _sftp.transfers
             .where((t) => t.status == TransferStatus.inProgress)
             .length;
+        final visibleEntries = _filter.isEmpty
+            ? _sftp.entries
+            : _sftp.entries
+                .where((e) => e.name.toLowerCase().contains(_filter.toLowerCase()))
+                .toList();
+
         return Scaffold(
           appBar: AppBar(
             title: const Text('SFTP'),
@@ -374,6 +490,28 @@ class _SftpScreenState extends State<SftpScreen> {
                   ],
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                child: TextField(
+                  controller: _filterCtrl,
+                  style: const TextStyle(fontSize: 13),
+                  decoration: InputDecoration(
+                    hintText: 'Filter files...',
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    isDense: true,
+                    suffixIcon: _filter.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close, size: 16),
+                            onPressed: () {
+                              _filterCtrl.clear();
+                              setState(() => _filter = '');
+                            },
+                          )
+                        : null,
+                  ),
+                  onChanged: (v) => setState(() => _filter = v),
+                ),
+              ),
               if (_sftp.loading) const LinearProgressIndicator(minHeight: 2),
               if (_sftp.error != null)
                 Container(
@@ -386,19 +524,19 @@ class _SftpScreenState extends State<SftpScreen> {
                   ),
                 ),
               Expanded(
-                child: _sftp.entries.isEmpty && !_sftp.loading
+                child: visibleEntries.isEmpty && !_sftp.loading
                     ? const Center(
                         child: Text(
-                          'Empty directory',
+                          'No matching files',
                           style: TextStyle(color: Color(0xFF8B949E)),
                         ),
                       )
                     : ListView.separated(
-                        itemCount: _sftp.entries.length,
-                        separatorBuilder: (_, __) =>
+                        itemCount: visibleEntries.length,
+                        separatorBuilder: (_, _) =>
                             const Divider(height: 1, color: Color(0xFF21262D)),
                         itemBuilder: (_, i) {
-                          final entry = _sftp.entries[i];
+                          final entry = visibleEntries[i];
                           return ListTile(
                             dense: true,
                             leading: Icon(
@@ -425,6 +563,9 @@ class _SftpScreenState extends State<SftpScreen> {
                             trailing: PopupMenuButton<String>(
                               onSelected: (value) {
                                 switch (value) {
+                                  case 'edit':
+                                    _editRemoteFile(entry);
+                                    break;
                                   case 'download':
                                     _downloadFile(entry);
                                     break;
@@ -440,23 +581,13 @@ class _SftpScreenState extends State<SftpScreen> {
                                 }
                               },
                               itemBuilder: (_) => [
-                                if (!entry.isDirectory)
-                                  const PopupMenuItem(
-                                    value: 'download',
-                                    child: Text('Download'),
-                                  ),
-                                const PopupMenuItem(
-                                  value: 'rename',
-                                  child: Text('Rename'),
-                                ),
-                                const PopupMenuItem(
-                                  value: 'move',
-                                  child: Text('Move'),
-                                ),
-                                const PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text('Delete'),
-                                ),
+                                if (!entry.isDirectory) ...[
+                                  const PopupMenuItem(value: 'edit', child: Text('Edit Text')),
+                                  const PopupMenuItem(value: 'download', child: Text('Download')),
+                                ],
+                                const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                                const PopupMenuItem(value: 'move', child: Text('Move')),
+                                const PopupMenuItem(value: 'delete', child: Text('Delete')),
                               ],
                             ),
                           );

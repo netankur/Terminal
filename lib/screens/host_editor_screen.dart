@@ -1,9 +1,11 @@
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import '../models/ssh_profile.dart';
+import '../services/ssh_key_generator.dart';
 import '../services/storage_service.dart';
 
 class HostEditorScreen extends StatefulWidget {
@@ -66,6 +68,69 @@ class _HostEditorScreenState extends State<HostEditorScreen> {
     if (path == null) return;
     final content = await File(path).readAsString();
     setState(() => _keyCtrl.text = content);
+  }
+
+  Future<void> _generateKeyPair() async {
+    final label = _userCtrl.text.trim().isNotEmpty
+        ? '${_userCtrl.text.trim()}@terminal'
+        : 'netankur-terminal';
+    final pair = SshKeyGenerator.generateEd25519(comment: label);
+    setState(() {
+      _keyCtrl.text = pair.privateKeyPem;
+      _passphraseCtrl.clear();
+    });
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ed25519 Key Generated'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'The private key has been filled in below. Copy this public key and add it to your server\'s ~/.ssh/authorized_keys:',
+              style: TextStyle(fontSize: 12, color: Color(0xFF8B949E)),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0D1117),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFF30363D)),
+              ),
+              child: SelectableText(
+                pair.publicKeyOpenSsh,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(
+                ClipboardData(text: pair.publicKeyOpenSsh),
+              );
+              if (ctx.mounted) {
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Public key copied to clipboard')),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('Copy Public Key'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _save() async {
@@ -204,9 +269,14 @@ class _HostEditorScreenState extends State<HostEditorScreen> {
                   ),
                   const Spacer(),
                   TextButton.icon(
+                    onPressed: _generateKeyPair,
+                    icon: const Icon(Icons.auto_awesome, size: 16),
+                    label: const Text('Generate'),
+                  ),
+                  TextButton.icon(
                     onPressed: _importKeyFile,
                     icon: const Icon(Icons.file_open, size: 16),
-                    label: const Text('Import file'),
+                    label: const Text('Import'),
                   ),
                 ],
               ),

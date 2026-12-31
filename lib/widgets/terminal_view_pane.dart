@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:xterm/xterm.dart';
 import '../models/terminal_settings.dart';
@@ -16,26 +17,43 @@ class TerminalViewPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = settings.resolveTerminalTheme();
+    final terminalView = TerminalView(
+      session.terminal,
+      controller: session.controller,
+      theme: theme,
+      autofocus: true,
+      backgroundOpacity: 1.0,
+      textStyle: TerminalStyle(
+        fontSize: settings.fontSize,
+        height: settings.lineHeight,
+        fontFamily: settings.fontFamily,
+      ),
+      cursorType: settings.xtermCursorType,
+      keyboardType: TextInputType.text,
+    );
+
     return Container(
       color: theme.background,
       padding: EdgeInsets.symmetric(
         horizontal: settings.paddingHorizontal,
         vertical: settings.paddingVertical,
       ),
-      child: TerminalView(
-        session.terminal,
-        controller: session.controller,
-        theme: theme,
-        autofocus: true,
-        backgroundOpacity: 1.0,
-        textStyle: TerminalStyle(
-          fontSize: settings.fontSize,
-          height: settings.lineHeight,
-          fontFamily: settings.fontFamily,
-        ),
-        cursorType: settings.xtermCursorType,
-        keyboardType: TextInputType.text,
-      ),
+      child: settings.lineWrap
+          ? terminalView
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final canvasWidth = math.max(constraints.maxWidth, 2400.0);
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  child: SizedBox(
+                    width: canvasWidth,
+                    height: constraints.maxHeight,
+                    child: terminalView,
+                  ),
+                );
+              },
+            ),
     );
   }
 }

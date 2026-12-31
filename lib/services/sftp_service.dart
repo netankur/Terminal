@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
@@ -136,6 +137,35 @@ class SftpService extends ChangeNotifier {
       await _sftp!.rmdir(entry.fullPath);
     } else {
       await _sftp!.remove(entry.fullPath);
+    }
+    await listDirectory(_currentPath);
+  }
+
+  Future<String> readTextFile(String remotePath) async {
+    final sftp = _sftp;
+    if (sftp == null) throw StateError('SFTP is not connected');
+    final file = await sftp.open(remotePath, mode: SftpFileOpenMode.read);
+    try {
+      final bytes = await file.readBytes();
+      return utf8.decode(bytes, allowMalformed: true);
+    } finally {
+      await file.close();
+    }
+  }
+
+  Future<void> writeTextFile(String remotePath, String content) async {
+    final sftp = _sftp;
+    if (sftp == null) throw StateError('SFTP is not connected');
+    final file = await sftp.open(
+      remotePath,
+      mode: SftpFileOpenMode.create |
+          SftpFileOpenMode.write |
+          SftpFileOpenMode.truncate,
+    );
+    try {
+      await file.writeBytes(Uint8List.fromList(utf8.encode(content)));
+    } finally {
+      await file.close();
     }
     await listDirectory(_currentPath);
   }

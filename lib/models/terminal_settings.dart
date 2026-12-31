@@ -25,6 +25,12 @@ class TerminalSettings {
   final KeyboardToolbarLayout keyboardLayout;
   final int? customBackgroundArgb;
   final int? customForegroundArgb;
+  final bool lineWrap;
+  final int sessionStayMinutes;
+  final bool hapticFeedback;
+  final bool bellSound;
+  final bool autoReconnect;
+  final bool splitViewLandscape;
 
   const TerminalSettings({
     this.themeId = 'netankur_dark',
@@ -44,6 +50,12 @@ class TerminalSettings {
     this.keyboardLayout = KeyboardToolbarLayout.full,
     this.customBackgroundArgb,
     this.customForegroundArgb,
+    this.lineWrap = true,
+    this.sessionStayMinutes = 0,
+    this.hapticFeedback = true,
+    this.bellSound = false,
+    this.autoReconnect = true,
+    this.splitViewLandscape = false,
   });
 
   TerminalThemePreset get activePreset =>
@@ -117,6 +129,12 @@ class TerminalSettings {
     bool clearCustomBackground = false,
     int? customForegroundArgb,
     bool clearCustomForeground = false,
+    bool? lineWrap,
+    int? sessionStayMinutes,
+    bool? hapticFeedback,
+    bool? bellSound,
+    bool? autoReconnect,
+    bool? splitViewLandscape,
   }) {
     return TerminalSettings(
       themeId: themeId ?? this.themeId,
@@ -140,6 +158,12 @@ class TerminalSettings {
       customForegroundArgb: clearCustomForeground
           ? null
           : (customForegroundArgb ?? this.customForegroundArgb),
+      lineWrap: lineWrap ?? this.lineWrap,
+      sessionStayMinutes: sessionStayMinutes ?? this.sessionStayMinutes,
+      hapticFeedback: hapticFeedback ?? this.hapticFeedback,
+      bellSound: bellSound ?? this.bellSound,
+      autoReconnect: autoReconnect ?? this.autoReconnect,
+      splitViewLandscape: splitViewLandscape ?? this.splitViewLandscape,
     );
   }
 
@@ -161,6 +185,12 @@ class TerminalSettings {
         'keyboardLayout': keyboardLayout.name,
         'customBackgroundArgb': customBackgroundArgb,
         'customForegroundArgb': customForegroundArgb,
+        'lineWrap': lineWrap,
+        'sessionStayMinutes': sessionStayMinutes,
+        'hapticFeedback': hapticFeedback,
+        'bellSound': bellSound,
+        'autoReconnect': autoReconnect,
+        'splitViewLandscape': splitViewLandscape,
       };
 
   factory TerminalSettings.fromJson(Map<String, dynamic> json) {
@@ -188,6 +218,12 @@ class TerminalSettings {
       ),
       customBackgroundArgb: json['customBackgroundArgb'] as int?,
       customForegroundArgb: json['customForegroundArgb'] as int?,
+      lineWrap: json['lineWrap'] as bool? ?? true,
+      sessionStayMinutes: json['sessionStayMinutes'] as int? ?? 0,
+      hapticFeedback: json['hapticFeedback'] as bool? ?? true,
+      bellSound: json['bellSound'] as bool? ?? false,
+      autoReconnect: json['autoReconnect'] as bool? ?? true,
+      splitViewLandscape: json['splitViewLandscape'] as bool? ?? false,
     );
   }
 

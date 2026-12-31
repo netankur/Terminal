@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/extra_models.dart';
 import '../models/ssh_profile.dart';
 import '../models/terminal_settings.dart';
 import 'secure_storage_service.dart';
@@ -8,16 +10,25 @@ class AppStateProvider extends ChangeNotifier {
   static const _profilesKey = 'ssh_profiles_v1';
   static const _historyKey = 'ssh_history_v1';
   static const _settingsKey = 'terminal_settings_v1';
+  static const _snippetsKey = 'ssh_snippets_v1';
+  static const _keysKey = 'ssh_stored_keys_v1';
+  static const _knownHostsKey = 'ssh_known_hosts_v1';
 
   final SecureStorageService secureStorage = SecureStorageService();
 
   List<SshProfile> _profiles = [];
   List<ConnectionHistoryEntry> _history = [];
+  List<CommandSnippet> _snippets = CommandSnippet.defaults();
+  List<StoredSshKey> _storedKeys = [];
+  List<KnownHostEntry> _knownHosts = [];
   TerminalSettings _settings = const TerminalSettings();
   bool _initialized = false;
 
   List<SshProfile> get profiles => List.unmodifiable(_profiles);
   List<ConnectionHistoryEntry> get history => List.unmodifiable(_history);
+  List<CommandSnippet> get snippets => List.unmodifiable(_snippets);
+  List<StoredSshKey> get storedKeys => List.unmodifiable(_storedKeys);
+  List<KnownHostEntry> get knownHosts => List.unmodifiable(_knownHosts);
   TerminalSettings get settings => _settings;
   bool get initialized => _initialized;
 
@@ -42,6 +53,33 @@ class AppStateProvider extends ChangeNotifier {
       }
     }
 
+    final rawSnippets = prefs.getString(_snippetsKey);
+    if (rawSnippets != null && rawSnippets.isNotEmpty) {
+      try {
+        _snippets = CommandSnippet.decodeList(rawSnippets);
+      } catch (_) {
+        _snippets = CommandSnippet.defaults();
+      }
+    }
+
+    final rawKeys = prefs.getString(_keysKey);
+    if (rawKeys != null && rawKeys.isNotEmpty) {
+      try {
+        _storedKeys = StoredSshKey.decodeList(rawKeys);
+      } catch (_) {
+        _storedKeys = [];
+      }
+    }
+
+    final rawKnownHosts = prefs.getString(_knownHostsKey);
+    if (rawKnownHosts != null && rawKnownHosts.isNotEmpty) {
+      try {
+        _knownHosts = KnownHostEntry.decodeList(rawKnownHosts);
+      } catch (_) {
+        _knownHosts = [];
+      }
+    }
+
     final rawSettings = prefs.getString(_settingsKey);
     if (rawSettings != null && rawSettings.isNotEmpty) {
       try {
@@ -63,6 +101,21 @@ class AppStateProvider extends ChangeNotifier {
   Future<void> _persistHistory() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_historyKey, ConnectionHistoryEntry.encodeList(_history));
+  }
+
+  Future<void> _persistSnippets() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_snippetsKey, CommandSnippet.encodeList(_snippets));
+  }
+
+  Future<void> _persistKeys() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keysKey, StoredSshKey.encodeList(_storedKeys));
+  }
+
+  Future<void> _persistKnownHosts() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_knownHostsKey, KnownHostEntry.encodeList(_knownHosts));
   }
 
   Future<void> _persistSettings() async {
@@ -132,9 +185,85 @@ class AppStateProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> saveSnippet(CommandSnippet snippet) async {
+    final idx = _snippets.indexWhere((s) => s.id == snippet.id);
+    if (idx >= 0) {
+      _snippets[idx] = snippet;
+    } else {
+      _snippets.insert(0, snippet);
+    }
+    await _persistSnippets();
+    notifyListeners();
+  }
+
+  Future<void> deleteSnippet(String id) async {
+    _snippets.removeWhere((s) => s.id == id);
+    await _persistSnippets();
+    notifyListeners();
+  }
+
+  Future<void> saveStoredKey(StoredSshKey key, String privateKeyPem) async {
+    _storedKeys.insert(0, key);
+    await secureStorage.savePrivateKey('key_${key.id}', privateKeyPem);
+    await _persistKeys();
+    notifyListeners();
+  }
+
+  Future<String?> getStoredPrivateKey(String keyId) =>
+      secureStorage.getPrivateKey('key_$keyId');
+
+  Future<void> deleteStoredKey(String keyId) async {
+    _storedKeys.removeWhere((k) => k.id == keyId);
+    await secureStorage.deleteCredentials('key_$keyId');
+    await _persistKeys();
+    notifyListeners();
+  }
+
+  Future<void> trustHost(KnownHostEntry entry) async {
+    _knownHosts.removeWhere((h) => h.hostPort == entry.hostPort);
+    _knownHosts.insert(0, entry);
+    await _persistKnownHosts();
+    notifyListeners();
+  }
+
+  Future<void> removeKnownHost(String hostPort) async {
+    _knownHosts.removeWhere((h) => h.hostPort == hostPort);
+    await _persistKnownHosts();
+    notifyListeners();
+  }
+
   Future<void> updateSettings(TerminalSettings newSettings) async {
     _settings = newSettings;
     await _persistSettings();
+    notifyListeners();
+  }
+
+  String exportBackupJson() => const JsonEncoder.withIndent('  ').convert({
+        'version': 1,
+        'app': 'Terminal by NetAnkur',
+        'profiles': _profiles.map((e) => e.toJson()).toList(),
+        'snippets': _snippets.map((e) => e.toJson()).toList(),
+        'settings': _settings.toJson(),
+      });
+
+  Future<void> importBackupJson(String rawJson) async {
+    final map = jsonDecode(rawJson) as Map<String, dynamic>;
+    if (map['profiles'] is List) {
+      _profiles = (map['profiles'] as List)
+          .map((e) => SshProfile.fromJson(e as Map<String, dynamic>))
+          .toList();
+      await _persistProfiles();
+    }
+    if (map['snippets'] is List) {
+      _snippets = (map['snippets'] as List)
+          .map((e) => CommandSnippet.fromJson(e as Map<String, dynamic>))
+          .toList();
+      await _persistSnippets();
+    }
+    if (map['settings'] is Map<String, dynamic>) {
+      _settings = TerminalSettings.fromJson(map['settings'] as Map<String, dynamic>);
+      await _persistSettings();
+    }
     notifyListeners();
   }
 }

@@ -1,4 +1,7 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import '../services/ssh_session_manager.dart';
 import '../services/storage_service.dart';
@@ -14,6 +17,116 @@ class TerminalWorkspaceScreen extends StatelessWidget {
     required this.onOpenHosts,
     required this.onToggleFullScreen,
   });
+
+  Future<void> _pasteClipboard(
+    BuildContext context,
+    SshTabSession session,
+  ) async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (text != null && text.isNotEmpty) {
+      session.writeString(text);
+    }
+  }
+
+  Future<void> _saveLog(BuildContext context, SshTabSession session) async {
+    try {
+      final dir = await getExternalStorageDirectory() ??
+          await getApplicationDocumentsDirectory();
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final file = File('${dir.path}/terminal_${session.profile.displayLabel}_$ts.log');
+      final buffer = session.terminal.buffer;
+      final sb = StringBuffer();
+      for (var i = 0; i < buffer.lines.length; i++) {
+        sb.writeln(buffer.lines[i].getText());
+      }
+      await file.writeAsString(sb.toString());
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Log saved: ${file.path}')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to save log: $e')),
+        );
+      }
+    }
+  }
+
+  void _showSnippetsSheet(
+    BuildContext context,
+    SshTabSession session,
+    AppStateProvider appState,
+  ) {
+    final snippets = appState.snippets;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF161B22),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Quick Snippets',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              if (snippets.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text(
+                    'No snippets yet. Add them in Settings → Snippets.',
+                    style: TextStyle(color: Color(0xFF8B949E)),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: snippets.length,
+                    itemBuilder: (_, i) {
+                      final sn = snippets[i];
+                      return ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                        leading: const Icon(
+                          Icons.bolt_rounded,
+                          color: Color(0xFF58A6FF),
+                          size: 18,
+                        ),
+                        title: Text(sn.title),
+                        subtitle: Text(
+                          sn.command,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                            color: Color(0xFF8B949E),
+                          ),
+                        ),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          session.writeString(
+                            sn.autoExecute ? '${sn.command}\n' : sn.command,
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,8 +145,8 @@ class TerminalWorkspaceScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.terminal, size: 56, color: Color(0xFF58A6FF)),
-                const SizedBox(height: 16),
+                const Icon(Icons.terminal, size: 52, color: Color(0xFF58A6FF)),
+                const SizedBox(height: 14),
                 const Text(
                   'Terminal',
                   style: TextStyle(
@@ -47,7 +160,7 @@ class TerminalWorkspaceScreen extends StatelessWidget {
                   'by NetAnkur',
                   style: TextStyle(color: Color(0xFF8B949E), fontSize: 12),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 22),
                 FilledButton.icon(
                   onPressed: onOpenHosts,
                   icon: const Icon(Icons.add),
@@ -66,10 +179,10 @@ class TerminalWorkspaceScreen extends StatelessWidget {
         bottom: !settings.fullScreen,
         child: Column(
           children: [
-            _buildTabBar(context, sessionManager, appState),
+            _buildTabBar(context, sessionManager, appState, active),
             Expanded(
               child: TerminalViewPane(
-                key: ValueKey(active.id),
+                key: ValueKey('${active.id}_${settings.lineWrap}'),
                 session: active,
                 settings: settings,
               ),
@@ -89,13 +202,15 @@ class TerminalWorkspaceScreen extends StatelessWidget {
     BuildContext context,
     SshSessionManager manager,
     AppStateProvider appState,
+    SshTabSession active,
   ) {
     final sessions = manager.sessions;
+    final settings = appState.settings;
     return Container(
-      height: 38,
+      height: 40,
       decoration: const BoxDecoration(
         color: Color(0xFF161B22),
-        border: Border(bottom: BorderSide(color: Color(0xFF30363D), width: 1)),
+        border: Border(bottom: BorderSide(color: Color(0xFF21262D), width: 1)),
       ),
       child: Row(
         children: [
@@ -113,29 +228,30 @@ class TerminalWorkspaceScreen extends StatelessWidget {
                   SessionStatus.disconnected => const Color(0xFF8B949E),
                 };
                 return InkWell(
-                  onTap: () => manager.setActiveIndex(i),
+                  onTap: () {
+                    if (settings.hapticFeedback) HapticFeedback.selectionClick();
+                    manager.setActiveIndex(i);
+                  },
                   child: Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     decoration: BoxDecoration(
                       color: isActive
                           ? const Color(0xFF0D1117)
                           : Colors.transparent,
-                      border: Border(
-                        right: const BorderSide(color: Color(0xFF21262D)),
-                        top: BorderSide(
-                          color: isActive
-                              ? const Color(0xFF58A6FF)
-                              : Colors.transparent,
-                          width: 2,
-                        ),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: isActive
+                            ? const Color(0xFF30363D)
+                            : Colors.transparent,
                       ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
-                          width: 7,
-                          height: 7,
+                          width: 6,
+                          height: 6,
                           decoration: BoxDecoration(
                             color: dotColor,
                             shape: BoxShape.circle,
@@ -157,7 +273,7 @@ class TerminalWorkspaceScreen extends StatelessWidget {
                           onTap: () => manager.closeSession(s.id),
                           child: const Icon(
                             Icons.close,
-                            size: 14,
+                            size: 13,
                             color: Color(0xFF8B949E),
                           ),
                         ),
@@ -170,30 +286,60 @@ class TerminalWorkspaceScreen extends StatelessWidget {
           ),
           IconButton(
             visualDensity: VisualDensity.compact,
-            tooltip: 'New tab',
-            icon: const Icon(Icons.add, size: 18),
-            onPressed: onOpenHosts,
-          ),
-          if (manager.activeSession != null &&
-              (manager.activeSession!.status == SessionStatus.disconnected ||
-                  manager.activeSession!.status == SessionStatus.error))
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: 'Reconnect',
-              icon: const Icon(Icons.refresh, size: 18),
-              onPressed: () =>
-                  manager.reconnectSession(manager.activeSession!.id, appState),
+            tooltip: settings.lineWrap
+                ? 'Line wrap ON (tap for horizontal scroll)'
+                : 'Line wrap OFF (horizontal scroll active)',
+            icon: Icon(
+              settings.lineWrap ? Icons.wrap_text : Icons.swap_horiz,
+              size: 18,
+              color: settings.lineWrap
+                  ? const Color(0xFF8B949E)
+                  : const Color(0xFF58A6FF),
             ),
+            onPressed: () => appState.updateSettings(
+              settings.copyWith(lineWrap: !settings.lineWrap),
+            ),
+          ),
           IconButton(
             visualDensity: VisualDensity.compact,
-            tooltip: 'Fullscreen',
-            icon: Icon(
-              appState.settings.fullScreen
-                  ? Icons.fullscreen_exit
-                  : Icons.fullscreen,
-              size: 18,
-            ),
-            onPressed: onToggleFullScreen,
+            tooltip: 'Snippets',
+            icon: const Icon(Icons.bolt_rounded, size: 18),
+            onPressed: () => _showSnippetsSheet(context, active, appState),
+          ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, size: 18),
+            padding: EdgeInsets.zero,
+            onSelected: (v) {
+              switch (v) {
+                case 'new':
+                  onOpenHosts();
+                  break;
+                case 'paste':
+                  _pasteClipboard(context, active);
+                  break;
+                case 'log':
+                  _saveLog(context, active);
+                  break;
+                case 'reconnect':
+                  manager.reconnectSession(active.id, appState);
+                  break;
+                case 'fullscreen':
+                  onToggleFullScreen();
+                  break;
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'new', child: Text('New SSH Tab')),
+              const PopupMenuItem(value: 'paste', child: Text('Paste')),
+              const PopupMenuItem(value: 'log', child: Text('Save Session Log')),
+              const PopupMenuItem(value: 'reconnect', child: Text('Reconnect')),
+              PopupMenuItem(
+                value: 'fullscreen',
+                child: Text(
+                  settings.fullScreen ? 'Exit Fullscreen' : 'Fullscreen',
+                ),
+              ),
+            ],
           ),
         ],
       ),

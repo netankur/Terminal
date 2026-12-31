@@ -261,22 +261,36 @@ class _HostEditorScreenState extends State<HostEditorScreen> {
                 ),
               )
             else ...[
-              Row(
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
                 children: [
                   const Text(
                     'Private Key (PEM / OpenSSH)',
                     style: TextStyle(fontSize: 13, color: Color(0xFF8B949E)),
                   ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: _generateKeyPair,
-                    icon: const Icon(Icons.auto_awesome, size: 16),
-                    label: const Text('Generate'),
-                  ),
-                  TextButton.icon(
-                    onPressed: _importKeyFile,
-                    icon: const Icon(Icons.file_open, size: 16),
-                    label: const Text('Import'),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextButton.icon(
+                        onPressed: _generateKeyPair,
+                        icon: const Icon(Icons.auto_awesome, size: 16),
+                        label: const Text('Generate'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _importKeyFile,
+                        icon: const Icon(Icons.file_open, size: 16),
+                        label: const Text('Import'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

@@ -133,7 +133,7 @@ class SshTabSession {
           socket,
           username: profile.username,
           identities: identities,
-          keepAliveInterval: const Duration(seconds: 30),
+          keepAliveInterval: const Duration(seconds: 15),
         );
       } else {
         final password = passwordOverride ??
@@ -143,7 +143,7 @@ class SshTabSession {
           socket,
           username: profile.username,
           onPasswordRequest: () => password,
-          keepAliveInterval: const Duration(seconds: 30),
+          keepAliveInterval: const Duration(seconds: 15),
         );
       }
 

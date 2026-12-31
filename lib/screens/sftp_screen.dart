@@ -7,6 +7,7 @@ import '../models/sftp_models.dart';
 import '../services/sftp_service.dart';
 import '../services/ssh_session_manager.dart';
 import '../widgets/app_toast.dart';
+import 'file_editor_screen.dart';
 
 class SftpScreen extends StatefulWidget {
   final VoidCallback onOpenHosts;
@@ -104,41 +105,25 @@ class _SftpScreenState extends State<SftpScreen> {
 
   Future<void> _editRemoteFile(SftpEntry entry) async {
     if (entry.size > 512 * 1024) {
-      AppToast.error(context, 'File too large for quick editor (> 512 KB).');
+      AppToast.error(context, 'File too large for editor (> 512 KB).');
       return;
     }
     try {
       final content = await _sftp.readTextFile(entry.fullPath);
       if (!mounted) return;
-      final ctrl = TextEditingController(text: content);
-      final saved = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(entry.name, style: const TextStyle(fontSize: 15)),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: TextField(
-              controller: ctrl,
-              maxLines: 14,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-              decoration: const InputDecoration(isDense: true),
-            ),
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => FileEditorScreen(
+            fileName: entry.name,
+            remotePath: entry.fullPath,
+            initialContent: content,
+            onSave: (updated) => _sftp.writeTextFile(entry.fullPath, updated),
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, ctrl.text),
-              child: const Text('Save'),
-            ),
-          ],
         ),
       );
-      if (saved != null && mounted) {
-        await _sftp.writeTextFile(entry.fullPath, saved);
-        if (mounted) AppToast.success(context, 'Saved ${entry.name}');
-      }
     } catch (e) {
-      if (mounted) AppToast.error(context, 'Edit failed: $e');
+      if (mounted) AppToast.error(context, 'Open failed: $e');
     }
   }
 
@@ -559,7 +544,7 @@ class _SftpScreenState extends State<SftpScreen> {
                             ),
                             onTap: entry.isDirectory
                                 ? () => _sftp.listDirectory(entry.fullPath)
-                                : () => _downloadFile(entry),
+                                : () => _editRemoteFile(entry),
                             trailing: PopupMenuButton<String>(
                               onSelected: (value) {
                                 switch (value) {

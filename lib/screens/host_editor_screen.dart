@@ -1,0 +1,255 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
+import '../models/ssh_profile.dart';
+import '../services/storage_service.dart';
+
+class HostEditorScreen extends StatefulWidget {
+  final SshProfile? existing;
+
+  const HostEditorScreen({super.key, this.existing});
+
+  @override
+  State<HostEditorScreen> createState() => _HostEditorScreenState();
+}
+
+class _HostEditorScreenState extends State<HostEditorScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _hostCtrl;
+  late final TextEditingController _portCtrl;
+  late final TextEditingController _userCtrl;
+  late final TextEditingController _passwordCtrl;
+  late final TextEditingController _keyCtrl;
+  late final TextEditingController _passphraseCtrl;
+  late final TextEditingController _groupCtrl;
+  late final TextEditingController _initCmdCtrl;
+  late AuthType _authType;
+  bool _obscurePw = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _nameCtrl = TextEditingController(text: e?.name ?? '');
+    _hostCtrl = TextEditingController(text: e?.host ?? '');
+    _portCtrl = TextEditingController(text: (e?.port ?? 22).toString());
+    _userCtrl = TextEditingController(text: e?.username ?? 'root');
+    _passwordCtrl = TextEditingController();
+    _keyCtrl = TextEditingController();
+    _passphraseCtrl = TextEditingController();
+    _groupCtrl = TextEditingController(text: e?.group ?? '');
+    _initCmdCtrl = TextEditingController(text: e?.initialCommand ?? '');
+    _authType = e?.authType ?? AuthType.password;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _hostCtrl.dispose();
+    _portCtrl.dispose();
+    _userCtrl.dispose();
+    _passwordCtrl.dispose();
+    _keyCtrl.dispose();
+    _passphraseCtrl.dispose();
+    _groupCtrl.dispose();
+    _initCmdCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _importKeyFile() async {
+    final files = await FilePicker.pickFiles();
+    if (files.isEmpty) return;
+    final path = files.single.path;
+    if (path == null) return;
+    final content = await File(path).readAsString();
+    setState(() => _keyCtrl.text = content);
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    final appState = context.read<AppStateProvider>();
+    final id = widget.existing?.id ?? const Uuid().v4();
+    final profile = SshProfile(
+      id: id,
+      name: _nameCtrl.text.trim(),
+      host: _hostCtrl.text.trim(),
+      port: int.tryParse(_portCtrl.text.trim()) ?? 22,
+      username: _userCtrl.text.trim(),
+      authType: _authType,
+      group: _groupCtrl.text.trim().isEmpty ? null : _groupCtrl.text.trim(),
+      initialCommand: _initCmdCtrl.text.trim().isEmpty
+          ? null
+          : _initCmdCtrl.text.trim(),
+      createdAt: widget.existing?.createdAt ?? DateTime.now(),
+      lastConnectedAt: widget.existing?.lastConnectedAt,
+    );
+
+    await appState.saveProfile(
+      profile,
+      password: _passwordCtrl.text.isNotEmpty ? _passwordCtrl.text : null,
+      privateKey: _keyCtrl.text.trim().isNotEmpty ? _keyCtrl.text.trim() : null,
+      passphrase: _passphraseCtrl.text.isNotEmpty ? _passphraseCtrl.text : null,
+    );
+
+    if (mounted) Navigator.pop(context, profile);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.existing == null ? 'New SSH Host' : 'Edit SSH Host'),
+        actions: [
+          FilledButton(
+            onPressed: _save,
+            child: const Text('Save'),
+          ),
+          const SizedBox(width: 12),
+        ],
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextFormField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Profile Name (optional)',
+                hintText: 'Production Server',
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: TextFormField(
+                    controller: _hostCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Host / IP',
+                      hintText: '192.168.1.10',
+                    ),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _portCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Port'),
+                    validator: (v) {
+                      final p = int.tryParse(v ?? '');
+                      if (p == null || p < 1 || p > 65535) return 'Invalid';
+                      return null;
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _userCtrl,
+              decoration: const InputDecoration(labelText: 'Username'),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Required' : null,
+            ),
+            const SizedBox(height: 16),
+            SegmentedButton<AuthType>(
+              segments: const [
+                ButtonSegment(
+                  value: AuthType.password,
+                  label: Text('Password'),
+                  icon: Icon(Icons.password),
+                ),
+                ButtonSegment(
+                  value: AuthType.privateKey,
+                  label: Text('Private Key'),
+                  icon: Icon(Icons.vpn_key_outlined),
+                ),
+              ],
+              selected: {_authType},
+              onSelectionChanged: (set) =>
+                  setState(() => _authType = set.first),
+            ),
+            const SizedBox(height: 16),
+            if (_authType == AuthType.password)
+              TextFormField(
+                controller: _passwordCtrl,
+                obscureText: _obscurePw,
+                decoration: InputDecoration(
+                  labelText: widget.existing == null
+                      ? 'Password'
+                      : 'New Password (leave empty to keep)',
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscurePw ? Icons.visibility : Icons.visibility_off,
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscurePw = !_obscurePw),
+                  ),
+                ),
+              )
+            else ...[
+              Row(
+                children: [
+                  const Text(
+                    'Private Key (PEM / OpenSSH)',
+                    style: TextStyle(fontSize: 13, color: Color(0xFF8B949E)),
+                  ),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: _importKeyFile,
+                    icon: const Icon(Icons.file_open, size: 16),
+                    label: const Text('Import file'),
+                  ),
+                ],
+              ),
+              TextFormField(
+                controller: _keyCtrl,
+                maxLines: 5,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                decoration: InputDecoration(
+                  hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
+                  helperText: widget.existing != null
+                      ? 'Leave empty to keep existing stored key.'
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _passphraseCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Key Passphrase (optional)',
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _groupCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Group (optional)',
+                hintText: 'Cloud / Homelab',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _initCmdCtrl,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+              decoration: const InputDecoration(
+                labelText: 'Startup Command (optional)',
+                hintText: 'tmux attach || tmux new',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

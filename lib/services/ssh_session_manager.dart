@@ -184,6 +184,9 @@ class SshTabSession {
       };
 
       status = SessionStatus.connected;
+      _manualDisconnect = false;
+      _reconnectAttempts = 0;
+      _lastAppState = appState;
       await appState.markConnected(profile.id);
       await appState.addHistory(
         ConnectionHistoryEntry(
@@ -221,15 +224,38 @@ class SshTabSession {
     }
   }
 
+  AppStateProvider? _lastAppState;
+  bool _manualDisconnect = false;
+  int _reconnectAttempts = 0;
+
   void _handleSessionClosed() {
-    if (status != SessionStatus.disconnected) {
-      status = SessionStatus.disconnected;
-      terminal.write('\r\n[Session closed]\r\n');
+    if (status == SessionStatus.disconnected) return;
+    final appState = _lastAppState;
+    if (!_manualDisconnect &&
+        appState != null &&
+        appState.settings.autoReconnect &&
+        _reconnectAttempts < 3) {
+      _reconnectAttempts++;
+      final delaySec = _reconnectAttempts * 2;
+      status = SessionStatus.connecting;
+      terminal.write(
+        '\r\n[Connection lost — reconnecting in ${delaySec}s ($_reconnectAttempts/3)...]\r\n',
+      );
       _onChanged();
+      Future.delayed(Duration(seconds: delaySec), () {
+        if (!_manualDisconnect && status == SessionStatus.connecting) {
+          connect(appState);
+        }
+      });
+      return;
     }
+    status = SessionStatus.disconnected;
+    terminal.write('\r\n[Session closed]\r\n');
+    _onChanged();
   }
 
   Future<void> disconnect() async {
+    _manualDisconnect = true;
     await _stdoutSub?.cancel();
     await _stderrSub?.cancel();
     _stdoutSub = null;

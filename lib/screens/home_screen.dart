@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../services/ssh_session_manager.dart';
 import '../services/storage_service.dart';
 import 'hosts_screen.dart';
 import 'settings_screen.dart';
@@ -16,6 +17,27 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _index = 0;
+  bool _autoConnectDone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tryAutoConnect());
+  }
+
+  Future<void> _tryAutoConnect() async {
+    if (_autoConnectDone || !mounted) return;
+    _autoConnectDone = true;
+    final appState = context.read<AppStateProvider>();
+    final lastId = appState.lastActiveProfileId;
+    if (lastId == null || lastId.isEmpty) return;
+    final matches = appState.profiles.where((p) => p.id == lastId);
+    if (matches.isEmpty) return;
+    final sessionManager = context.read<SshSessionManager>();
+    if (sessionManager.sessions.isNotEmpty) return;
+    await sessionManager.openSession(matches.first, appState);
+    if (mounted) setState(() => _index = 1);
+  }
 
   @override
   Widget build(BuildContext context) {

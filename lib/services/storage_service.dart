@@ -13,6 +13,7 @@ class AppStateProvider extends ChangeNotifier {
   static const _snippetsKey = 'ssh_snippets_v1';
   static const _keysKey = 'ssh_stored_keys_v1';
   static const _knownHostsKey = 'ssh_known_hosts_v1';
+  static const _lastActiveProfileKey = 'ssh_last_active_profile_v1';
 
   final SecureStorageService secureStorage = SecureStorageService();
 
@@ -22,6 +23,7 @@ class AppStateProvider extends ChangeNotifier {
   List<StoredSshKey> _storedKeys = [];
   List<KnownHostEntry> _knownHosts = [];
   TerminalSettings _settings = const TerminalSettings();
+  String? _lastActiveProfileId;
   bool _initialized = false;
 
   List<SshProfile> get profiles => List.unmodifiable(_profiles);
@@ -30,6 +32,7 @@ class AppStateProvider extends ChangeNotifier {
   List<StoredSshKey> get storedKeys => List.unmodifiable(_storedKeys);
   List<KnownHostEntry> get knownHosts => List.unmodifiable(_knownHosts);
   TerminalSettings get settings => _settings;
+  String? get lastActiveProfileId => _lastActiveProfileId;
   bool get initialized => _initialized;
 
   Future<void> load() async {
@@ -88,6 +91,8 @@ class AppStateProvider extends ChangeNotifier {
         _settings = const TerminalSettings();
       }
     }
+
+    _lastActiveProfileId = prefs.getString(_lastActiveProfileKey);
 
     _initialized = true;
     notifyListeners();
@@ -160,6 +165,9 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   Future<void> markConnected(String profileId) async {
+    _lastActiveProfileId = profileId;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_lastActiveProfileKey, profileId);
     final index = _profiles.indexWhere((p) => p.id == profileId);
     if (index >= 0) {
       _profiles[index] = _profiles[index].copyWith(

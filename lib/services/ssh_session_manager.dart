@@ -80,23 +80,28 @@ class SshTabSession {
   }
 
   void writeString(String text) {
-    if (shell == null) return;
+    final s = shell;
+    if (s == null) return;
+    if (!ctrlActive && !altActive && !shiftActive) {
+      s.write(utf8.encode(text));
+      return;
+    }
     if (ctrlActive && text.length == 1) {
       final code = text.toUpperCase().codeUnitAt(0);
       if (code >= 64 && code <= 95) {
         final ctrlByte = code - 64;
         final payload = altActive ? [0x1B, ctrlByte] : [ctrlByte];
-        shell!.write(Uint8List.fromList(payload));
+        s.write(Uint8List.fromList(payload));
         clearModifiers();
         return;
       }
     }
     if (altActive) {
-      shell!.write(Uint8List.fromList([0x1B, ...utf8.encode(text)]));
+      s.write(Uint8List.fromList([0x1B, ...utf8.encode(text)]));
       clearModifiers();
       return;
     }
-    shell!.write(utf8.encode(text));
+    s.write(utf8.encode(text));
     if (shiftActive) {
       clearModifiers();
     }

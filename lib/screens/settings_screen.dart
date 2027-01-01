@@ -1,5 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import '../models/terminal_settings.dart';
 import '../models/terminal_theme_preset.dart';
@@ -33,14 +37,31 @@ class SettingsScreen extends StatelessWidget {
   Future<void> _exportBackup(BuildContext context, AppStateProvider appState) async {
     final json = appState.exportBackupJson();
     await Clipboard.setData(ClipboardData(text: json));
-    if (context.mounted) {
-      AppToast.success(context, 'Backup JSON copied to clipboard');
+    try {
+      Directory dir;
+      try {
+        dir = Directory('/storage/emulated/0/Download/Terminal');
+        if (!await dir.exists()) await dir.create(recursive: true);
+      } catch (_) {
+        dir = await getExternalStorageDirectory() ??
+            await getApplicationDocumentsDirectory();
+      }
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final file = File('${dir.path}/terminal_backup_$ts.json');
+      await file.writeAsString(json);
+      if (context.mounted) {
+        AppToast.success(context, 'Saved .json backup & copied to clipboard');
+      }
+    } catch (_) {
+      if (context.mounted) {
+        AppToast.success(context, 'Backup JSON copied to clipboard');
+      }
     }
   }
 
   Future<void> _importBackup(BuildContext context, AppStateProvider appState) async {
     final ctrl = TextEditingController();
-    final raw = await showDialog<String>(
+    final action = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Restore Backup'),
@@ -48,10 +69,17 @@ class SettingsScreen extends StatelessWidget {
           controller: ctrl,
           maxLines: 6,
           style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
-          decoration: const InputDecoration(hintText: 'Paste backup JSON here'),
+          decoration: const InputDecoration(hintText: 'Paste backup JSON or upload .json'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'file'),
+            child: const Text('Upload .json'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
             child: const Text('Restore'),
@@ -59,7 +87,19 @@ class SettingsScreen extends StatelessWidget {
         ],
       ),
     );
-    if (raw == null || raw.isEmpty || !context.mounted) return;
+    if (action == null || !context.mounted) return;
+    String raw = action;
+    if (action == 'file') {
+      final files = await FilePicker.pickFiles();
+      if (files.isEmpty) return;
+      final f = files.single;
+      if (f.path != null && f.path!.isNotEmpty) {
+        raw = await File(f.path!).readAsString();
+      } else {
+        raw = utf8.decode(await f.readAsBytes(), allowMalformed: true);
+      }
+    }
+    if (raw.isEmpty || !context.mounted) return;
     try {
       await appState.importBackupJson(raw);
       if (context.mounted) {

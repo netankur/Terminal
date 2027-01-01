@@ -17,19 +17,22 @@ class TerminalViewPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = settings.resolveTerminalTheme();
-    final terminalView = TerminalView(
-      session.terminal,
-      controller: session.controller,
-      theme: theme,
-      autofocus: true,
-      backgroundOpacity: 1.0,
-      textStyle: TerminalStyle(
-        fontSize: settings.fontSize,
-        height: settings.lineHeight,
-        fontFamily: settings.fontFamily,
+    final terminalView = RepaintBoundary(
+      child: TerminalView(
+        session.terminal,
+        controller: session.controller,
+        theme: theme,
+        autofocus: true,
+        backgroundOpacity: 1.0,
+        deleteDetection: true,
+        textStyle: TerminalStyle(
+          fontSize: settings.fontSize,
+          height: settings.lineHeight,
+          fontFamily: settings.fontFamily,
+        ),
+        cursorType: settings.xtermCursorType,
+        keyboardType: TextInputType.text,
       ),
-      cursorType: settings.xtermCursorType,
-      keyboardType: TextInputType.text,
     );
 
     return Container(

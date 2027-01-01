@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import '../services/ssh_session_manager.dart';
 import '../services/storage_service.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/pc_keyboard_toolbar.dart';
 import '../widgets/terminal_view_pane.dart';
 
@@ -18,6 +19,26 @@ class TerminalWorkspaceScreen extends StatelessWidget {
     required this.onToggleFullScreen,
   });
 
+  Future<void> _copySelection(
+    BuildContext context,
+    SshTabSession session,
+  ) async {
+    final selection = session.controller.selection;
+    if (selection == null) {
+      AppToast.info(context, 'Long-press terminal text to select, then tap Copy.');
+      return;
+    }
+    final text = session.terminal.buffer.getText(selection);
+    if (text.isEmpty) {
+      AppToast.info(context, 'No text selected.');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    if (context.mounted) {
+      AppToast.success(context, 'Copied ${text.length} characters');
+    }
+  }
+
   Future<void> _pasteClipboard(
     BuildContext context,
     SshTabSession session,
@@ -26,6 +47,8 @@ class TerminalWorkspaceScreen extends StatelessWidget {
     final text = data?.text;
     if (text != null && text.isNotEmpty) {
       session.writeString(text);
+    } else if (context.mounted) {
+      AppToast.info(context, 'Clipboard is empty.');
     }
   }
 
@@ -314,6 +337,9 @@ class TerminalWorkspaceScreen extends StatelessWidget {
                 case 'new':
                   onOpenHosts();
                   break;
+                case 'copy':
+                  _copySelection(context, active);
+                  break;
                 case 'paste':
                   _pasteClipboard(context, active);
                   break;
@@ -330,6 +356,7 @@ class TerminalWorkspaceScreen extends StatelessWidget {
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'new', child: Text('New SSH Tab')),
+              const PopupMenuItem(value: 'copy', child: Text('Copy Selection')),
               const PopupMenuItem(value: 'paste', child: Text('Paste')),
               const PopupMenuItem(value: 'log', child: Text('Save Session Log')),
               const PopupMenuItem(value: 'reconnect', child: Text('Reconnect')),

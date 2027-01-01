@@ -202,6 +202,48 @@ class AppStateProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<int> addSnippetsBulk(String rawJson) async {
+    final decoded = jsonDecode(rawJson);
+    final list = decoded is List ? decoded : [decoded];
+    var added = 0;
+    for (final item in list) {
+      if (item is Map<String, dynamic>) {
+        final title = (item['title'] as String?)?.trim() ?? '';
+        final command = (item['command'] as String?)?.trim() ?? '';
+        if (title.isEmpty || command.isEmpty) continue;
+        final id = (item['id'] as String?)?.isNotEmpty == true
+            ? item['id'] as String
+            : 'snip_${DateTime.now().microsecondsSinceEpoch}_$added';
+        _snippets.removeWhere((s) => s.id == id);
+        _snippets.insert(
+          0,
+          CommandSnippet(
+            id: id,
+            title: title,
+            command: command,
+            group: item['group'] as String?,
+            autoExecute: item['autoExecute'] as bool? ?? true,
+          ),
+        );
+        added++;
+      }
+    }
+    if (added > 0) {
+      await _persistSnippets();
+      notifyListeners();
+    }
+    return added;
+  }
+
+  Future<void> clearAllSnippets() async {
+    _snippets.clear();
+    await _persistSnippets();
+    notifyListeners();
+  }
+
+  String exportSnippetsJson() => const JsonEncoder.withIndent('  ')
+      .convert(_snippets.map((e) => e.toJson()).toList());
+
   Future<void> saveStoredKey(StoredSshKey key, String privateKeyPem) async {
     _storedKeys.insert(0, key);
     await secureStorage.savePrivateKey('key_${key.id}', privateKeyPem);

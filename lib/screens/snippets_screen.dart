@@ -1,8 +1,13 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import '../models/extra_models.dart';
 import '../services/storage_service.dart';
+import '../widgets/app_toast.dart';
 
 class SnippetsScreen extends StatelessWidget {
   const SnippetsScreen({super.key});
@@ -74,6 +79,102 @@ class SnippetsScreen extends StatelessWidget {
 
     if (saved != null && context.mounted) {
       await context.read<AppStateProvider>().saveSnippet(saved);
+      if (context.mounted) AppToast.success(context, 'Snippet saved');
+    }
+  }
+
+  Future<void> _bulkImportJson(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Bulk Import Snippets (JSON)'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Paste a JSON array of {"title","command"} objects or upload a .json file.',
+              style: TextStyle(fontSize: 12, color: Color(0xFF8B949E)),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: ctrl,
+              maxLines: 6,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+              decoration: const InputDecoration(
+                hintText: '[{"title":"Status","command":"systemctl status"}]',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'file'),
+            child: const Text('Upload .json'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+
+    if (action == null || !context.mounted) return;
+    String raw = action;
+    if (action == 'file') {
+      final files = await FilePicker.pickFiles();
+      if (files.isEmpty) return;
+      final f = files.single;
+      if (f.path != null && f.path!.isNotEmpty) {
+        raw = await File(f.path!).readAsString();
+      } else {
+        raw = utf8.decode(await f.readAsBytes(), allowMalformed: true);
+      }
+    }
+    if (raw.isEmpty || !context.mounted) return;
+
+    try {
+      final count = await context.read<AppStateProvider>().addSnippetsBulk(raw);
+      if (context.mounted) {
+        AppToast.success(context, 'Imported $count snippets');
+      }
+    } catch (e) {
+      if (context.mounted) AppToast.error(context, 'Invalid JSON: $e');
+    }
+  }
+
+  Future<void> _exportJson(BuildContext context, AppStateProvider appState) async {
+    await Clipboard.setData(ClipboardData(text: appState.exportSnippetsJson()));
+    if (context.mounted) {
+      AppToast.success(context, 'Snippets JSON copied to clipboard');
+    }
+  }
+
+  Future<void> _confirmDeleteAll(BuildContext context, AppStateProvider appState) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete All Snippets?'),
+        content: Text('Remove all ${appState.snippets.length} saved snippets?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDA3633)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete All'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) {
+      await appState.clearAllSnippets();
+      if (context.mounted) AppToast.success(context, 'All snippets deleted');
     }
   }
 
@@ -83,7 +184,26 @@ class SnippetsScreen extends StatelessWidget {
     final snippets = appState.snippets;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Snippets')),
+      appBar: AppBar(
+        title: const Text('Snippets'),
+        actions: [
+          IconButton(
+            tooltip: 'Bulk Import JSON',
+            icon: const Icon(Icons.file_upload_outlined, size: 20),
+            onPressed: () => _bulkImportJson(context),
+          ),
+          IconButton(
+            tooltip: 'Export JSON',
+            icon: const Icon(Icons.file_download_outlined, size: 20),
+            onPressed: snippets.isEmpty ? null : () => _exportJson(context, appState),
+          ),
+          IconButton(
+            tooltip: 'Delete All',
+            icon: const Icon(Icons.delete_sweep_outlined, size: 20),
+            onPressed: snippets.isEmpty ? null : () => _confirmDeleteAll(context, appState),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _editSnippet(context),
         icon: const Icon(Icons.add),

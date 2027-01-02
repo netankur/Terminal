@@ -70,6 +70,90 @@ class _HostEditorScreenState extends State<HostEditorScreen> {
     setState(() => _keyCtrl.text = content);
   }
 
+  Future<void> _pickSavedKey() async {
+    final appState = context.read<AppStateProvider>();
+    final keys = appState.storedKeys;
+    if (keys.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No saved keys yet. Generate one in SSH Key Manager or tap Generate.'),
+        ),
+      );
+      return;
+    }
+
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF161B22),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Select Saved SSH Key',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: keys.length,
+                  itemBuilder: (_, i) {
+                    final k = keys[i];
+                    return ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      leading: const Icon(
+                        Icons.vpn_key_outlined,
+                        color: Color(0xFF58A6FF),
+                        size: 18,
+                      ),
+                      title: Text(k.name),
+                      subtitle: Text(
+                        k.publicKey,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          color: Color(0xFF8B949E),
+                        ),
+                      ),
+                      onTap: () => Navigator.pop(ctx, k.id),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (selected == null || !mounted) return;
+    final pem = await appState.getStoredPrivateKey(selected);
+    if (!mounted) return;
+    if (pem == null || pem.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not read private key from secure storage.')),
+      );
+      return;
+    }
+    setState(() {
+      _keyCtrl.text = pem;
+      _passphraseCtrl.clear();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Saved private key loaded.')),
+    );
+  }
+
   Future<void> _generateKeyPair() async {
     final label = _userCtrl.text.trim().isNotEmpty
         ? '${_userCtrl.text.trim()}@terminal'
@@ -271,9 +355,17 @@ class _HostEditorScreenState extends State<HostEditorScreen> {
                     'Private Key (PEM / OpenSSH)',
                     style: TextStyle(fontSize: 13, color: Color(0xFF8B949E)),
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+                  Wrap(
+                    spacing: 4,
                     children: [
+                      TextButton.icon(
+                        onPressed: _pickSavedKey,
+                        icon: const Icon(Icons.vpn_key_outlined, size: 16),
+                        label: const Text('Saved'),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
                       TextButton.icon(
                         onPressed: _generateKeyPair,
                         icon: const Icon(Icons.auto_awesome, size: 16),

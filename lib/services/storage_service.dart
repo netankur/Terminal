@@ -19,7 +19,7 @@ class AppStateProvider extends ChangeNotifier {
 
   List<SshProfile> _profiles = [];
   List<ConnectionHistoryEntry> _history = [];
-  List<CommandSnippet> _snippets = CommandSnippet.defaults();
+  List<CommandSnippet> _snippets = List<CommandSnippet>.from(CommandSnippet.defaults());
   List<StoredSshKey> _storedKeys = [];
   List<KnownHostEntry> _knownHosts = [];
   TerminalSettings _settings = const TerminalSettings();
@@ -61,7 +61,7 @@ class AppStateProvider extends ChangeNotifier {
       try {
         _snippets = CommandSnippet.decodeList(rawSnippets);
       } catch (_) {
-        _snippets = CommandSnippet.defaults();
+        _snippets = List<CommandSnippet>.from(CommandSnippet.defaults());
       }
     }
 
